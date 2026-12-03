@@ -71,7 +71,8 @@ function updateCart() {
   $("#cartItems").innerHTML = entries.length ? entries.map(([id,qty]) => {
     const product = state.products.find(p => p.id === Number(id)); if (!product) return "";
     total += product.price * qty;
-    return `<div class="cart-item"><b>${escapeHtml(state.lang === "ar" ? product.nameAr : product.nameEn)}</b><span>${money(product.price * qty)}</span><div class="cart-controls"><button data-qty="${id}" data-delta="-1">−</button><span>${qty}</span><button data-qty="${id}" data-delta="1">+</button><button class="remove" data-remove="${id}">${text("حذف", "Remove")}</button></div></div>`;
+    const thumb = productImages(product)[0] || "assets/aquafan.jpg";
+    return `<div class="cart-item"><img class="cart-thumb" src="${escapeHtml(thumb)}" alt="" loading="lazy" onerror="this.src='assets/aquafan.jpg'"><div class="cart-info"><b>${escapeHtml(state.lang === "ar" ? product.nameAr : product.nameEn)}</b><span>${money(product.price * qty)}</span></div><div class="cart-controls"><button data-qty="${id}" data-delta="-1">−</button><span>${qty}</span><button data-qty="${id}" data-delta="1">+</button><button class="remove" data-remove="${id}">${text("حذف", "Remove")}</button></div></div>`;
   }).join("") : `<div class="cart-empty">🛒<br>${text("سلتك فارغة حالياً", "Your cart is empty")}</div>`;
   const deliveryFee = total > 0 ? DELIVERY_FEE : 0;
   $("#cartSubtotal").textContent = money(total);
