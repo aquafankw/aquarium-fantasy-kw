@@ -52,8 +52,14 @@ async function createPayment(request, env) {
   if (total <= 0) throw new HttpError("قيمة الطلب غير صالحة.", 400);
 
   const orderId = `AQ-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-  await env.DB.prepare(`INSERT INTO orders (id,status,customer_name,customer_phone,customer_email,customer_address,items_json,subtotal,delivery_fee,total) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-    .bind(orderId, "PENDING", customer.name, customer.phone, customer.email, customer.address, JSON.stringify(items), subtotal, deliveryFee, total).run();
+  try {
+    await env.DB.prepare(`INSERT INTO orders (id,status,customer_name,customer_phone,customer_email,customer_address,items_json,subtotal,delivery_fee,total,customer_governorate,customer_area,customer_block,customer_street,customer_avenue,customer_building,customer_floor,customer_apartment,customer_notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(orderId, "PENDING", customer.name, customer.phone, customer.email, customer.address, JSON.stringify(items), subtotal, deliveryFee, total, customer.governorate, customer.area, customer.block, customer.street, customer.avenue, customer.building, customer.floor, customer.apartment, customer.notes).run();
+  } catch (error) {
+    console.error("Structured address columns missing, saving basic order", error);
+    await env.DB.prepare(`INSERT INTO orders (id,status,customer_name,customer_phone,customer_email,customer_address,items_json,subtotal,delivery_fee,total) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      .bind(orderId, "PENDING", customer.name, customer.phone, customer.email, customer.address, JSON.stringify(items), subtotal, deliveryFee, total).run();
+  }
 
   const paymentPayload = {
     InvoiceValue: total,
@@ -233,15 +239,75 @@ async function sendPaidOrderEmailOnce(env, orderId) {
 async function handleAdminApi(request, env, url) {
   requireConfig(env, ["DB"]);
   if (request.method === "GET" && url.pathname === "/admin/api/orders") {
-    const result = await env.DB.prepare(`SELECT o.*, COALESCE(d.delivery_status, 'NEW') AS delivery_status, COALESCE(d.tracking_url, '') AS tracking_url FROM orders o LEFT JOIN order_delivery d ON d.order_id=o.id ORDER BY o.created_at DESC LIMIT 200`).all();
-    return json({ ok: true, orders: result.results || [] });
+    const result = await env.DB.prepare(`SELECT o.*, COALESCE(d.delivery_status, 'NEW') AS delivery_status, COALESCE(d.tracking_url, '') AS tracking_url, COALESCE(d.armada_delivery_code, d.armada_code) AS armada_delivery_code, COALESCE(d.armada_test_mode, 0) AS armada_test_mode FROM orders o LEFT JOIN order_delivery d ON d.order_id=o.id ORDER BY o.created_at DESC LIMIT 200`).all();
+    return json({ ok: true, orders: (result.results || []).map(order => ({ ...order, armada_test_mode: Boolean(order.armada_test_mode) })) });
   }
   if (request.method === "GET" && url.pathname === "/admin/api/products") return json({ ok: true, products: await loadProducts(env, request.url) });
   const productMatch = url.pathname.match(/^\/admin\/api\/products\/(\d+)$/);
   if (request.method === "PATCH" && productMatch) return updateProductOverride(request, env, Number(productMatch[1]), url);
+  if (request.method === "GET" && url.pathname === "/admin/api/armada/branches") return listArmadaBranches(env);
+  const armadaMatch = url.pathname.match(/^\/admin\/api\/orders\/([^/]+)\/armada$/);
+  if (request.method === "POST" && armadaMatch) return sendOrderToArmada(request, env, decodeURIComponent(armadaMatch[1]));
   const deliveryMatch = url.pathname.match(/^\/admin\/api\/orders\/([^/]+)\/delivery$/);
   if (request.method === "PATCH" && deliveryMatch) return updateDelivery(request, env, decodeURIComponent(deliveryMatch[1]));
   return json({ ok: false, error: "المسار غير موجود." }, 404);
+}
+
+function armadaBase(env) { return String(env.ARMADA_BASE_URL || "https://api.armadadelivery.com").replace(/\/$/, ""); }
+async function armadaRequest(env, path, { method = "GET", key, body } = {}) {
+  const response = await fetch(`${armadaBase(env)}${path}`, { method, headers: { Authorization: `Key ${key || env.ARMADA_API_KEY}`, "Content-Type": "application/json", Accept: "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    console.error("Armada error", method, path, response.status, data);
+    throw new HttpError(data?.message || data?.error || `رفضت Armada الطلب (${response.status}).`, 502);
+  }
+  return data;
+}
+async function listArmadaBranches(env) {
+  requireConfig(env, ["ARMADA_API_KEY"]);
+  const data = await armadaRequest(env, "/v0/branches");
+  const list = Array.isArray(data) ? data : (data.branches || data.data || []);
+  return json({ ok: true, branches: list.map(branch => ({ id: String(branch._id || branch.id), name: String(branch.name || "") })) });
+}
+async function sendOrderToArmada(request, env, orderId) {
+  requireConfig(env, ["ARMADA_API_KEY", "DB"]);
+  const body = await readJson(request);
+  const branchId = clean(body.branchId, 100);
+  if (!branchId) throw new HttpError("اختاري فرع الاستلام أولًا.", 400);
+  const order = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND status='PAID'").bind(orderId).first();
+  if (!order) throw new HttpError("الطلب غير موجود أو غير مدفوع.", 404);
+  const existing = await env.DB.prepare("SELECT armada_code FROM order_delivery WHERE order_id=?").bind(orderId).first();
+  if (existing?.armada_code) throw new HttpError("تم إرسال هذا الطلب إلى Armada من قبل.", 409);
+  if (!order.customer_area || !order.customer_block || !order.customer_street || !order.customer_building) throw new HttpError("عنوان هذا الطلب غير مفصّل (طلب قديم). أرسليه يدوياً من لوحة Armada.", 400);
+
+  const branch = await armadaRequest(env, `/v0/branches/${encodeURIComponent(branchId)}`);
+  const branchKey = branch?.apiKey;
+  if (!branchKey) throw new HttpError("تعذّر الحصول على مفتاح الفرع من Armada.", 502);
+
+  const instructions = [order.customer_avenue && `الجادة: ${order.customer_avenue}`, order.customer_notes].filter(Boolean).join(" - ").slice(0, 200);
+  const payload = {
+    platformName: "aquafankw",
+    platformData: {
+      orderId: order.id,
+      name: order.customer_name,
+      phone: normalizeKuwaitMobile(order.customer_phone),
+      area: order.customer_area,
+      block: String(order.customer_block),
+      street: String(order.customer_street),
+      buildingNumber: String(order.customer_building),
+      ...(order.customer_floor ? { floor: String(order.customer_floor) } : {}),
+      ...(order.customer_apartment ? { apartment: String(order.customer_apartment) } : {}),
+      ...(instructions ? { instructions } : {}),
+      amount: Number(order.total).toFixed(3),
+      paymentType: "paid"
+    }
+  };
+  const result = await armadaRequest(env, "/v0/deliveries", { method: "POST", key: branchKey, body: payload });
+  const code = String(result.code || "");
+  if (!code) throw new HttpError("لم ترجع Armada رقم توصيل.", 502);
+  await env.DB.prepare(`INSERT INTO order_delivery (order_id, delivery_status, tracking_url, armada_delivery_id, armada_code, armada_delivery_code, armada_test_mode, armada_delivery_fee, armada_sent_at, delivery_fee, updated_at) VALUES (?, 'SENT_TO_ARMADA', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP) ON CONFLICT(order_id) DO UPDATE SET delivery_status='SENT_TO_ARMADA', tracking_url=excluded.tracking_url, armada_delivery_id=excluded.armada_delivery_id, armada_code=excluded.armada_code, armada_delivery_code=excluded.armada_delivery_code, armada_test_mode=excluded.armada_test_mode, armada_delivery_fee=excluded.armada_delivery_fee, armada_sent_at=CURRENT_TIMESTAMP, delivery_fee=excluded.delivery_fee, updated_at=CURRENT_TIMESTAMP`)
+    .bind(orderId, String(result.trackingLink || ""), code, code, code, String(env.ARMADA_BASE_URL || "").includes("sandbox") || env.ARMADA_TEST_MODE === "true" ? 1 : 0, Number(result.deliveryFee || 0), Number(result.deliveryFee || 0)).run();
+  return json({ ok: true, code });
 }
 
 async function updateProductOverride(request, env, productId, url) {
