@@ -1,4 +1,5 @@
 const WHATSAPP_NUMBER = "96566221776";
+const DELIVERY_FEE = 2.5;
 const state = { products: [], filtered: [], cart: JSON.parse(localStorage.getItem("aquafan-cart") || "{}"), lang: "ar" };
 const $ = (selector) => document.querySelector(selector);
 const money = (value) => `${Number(value).toFixed(3)} ${state.lang === "ar" ? "د.ك" : "KWD"}`;
@@ -72,7 +73,10 @@ function updateCart() {
     total += product.price * qty;
     return `<div class="cart-item"><b>${escapeHtml(state.lang === "ar" ? product.nameAr : product.nameEn)}</b><span>${money(product.price * qty)}</span><div class="cart-controls"><button data-qty="${id}" data-delta="-1">−</button><span>${qty}</span><button data-qty="${id}" data-delta="1">+</button><button class="remove" data-remove="${id}">${text("حذف", "Remove")}</button></div></div>`;
   }).join("") : `<div class="cart-empty">🛒<br>${text("سلتك فارغة حالياً", "Your cart is empty")}</div>`;
-  $("#cartTotal").textContent = money(total);
+  const deliveryFee = total > 0 ? DELIVERY_FEE : 0;
+  $("#cartSubtotal").textContent = money(total);
+  $("#cartDelivery").textContent = money(deliveryFee);
+  $("#cartTotal").textContent = money(total + deliveryFee);
 }
 
 async function checkout() {
