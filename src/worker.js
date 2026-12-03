@@ -1,3 +1,4 @@
+const DELIVERY_FEE_KWD = 2.5;
 const SITE_URL = "https://www.aquafankw.com";
 
 export default {
@@ -46,7 +47,7 @@ async function createPayment(request, env) {
     return { id: item.id, quantity: item.quantity, unitPrice, name: String(product.nameAr || product.nameEn || `Product ${item.id}`).slice(0, 100) };
   });
   const subtotal = roundKwd(items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0));
-  const deliveryFee = 0;
+  const deliveryFee = subtotal > 0 ? DELIVERY_FEE_KWD : 0;
   const total = roundKwd(subtotal + deliveryFee);
   if (total <= 0) throw new HttpError("قيمة الطلب غير صالحة.", 400);
 
@@ -67,7 +68,10 @@ async function createPayment(request, env) {
     CustomerMobile: normalizeKuwaitMobile(customer.phone),
     CustomerEmail: customer.email || undefined,
     CustomerAddress: { AddressInstructions: customer.address },
-    InvoiceItems: items.map(item => ({ ItemName: item.name, Quantity: item.quantity, UnitPrice: item.unitPrice }))
+    InvoiceItems: [
+      ...items.map(item => ({ ItemName: item.name, Quantity: item.quantity, UnitPrice: item.unitPrice })),
+      ...(deliveryFee > 0 ? [{ ItemName: "رسوم التوصيل", Quantity: 1, UnitPrice: deliveryFee }] : [])
+    ]
   };
 
   const response = await myFatoorah(env, "/v2/SendPayment", paymentPayload);
@@ -315,3 +319,4 @@ async function verifyHmac(message, supplied, secret) { const key = await crypto.
 function timingSafeEqual(a, b) { if (a.length !== b.length) return false; let diff = 0; for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i); return diff === 0; }
 function json(body, status = 200) { return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } }); }
 class HttpError extends Error { constructor(message, status) { super(message); this.name = "HttpError"; this.message = message; this.status = status; } }
+
