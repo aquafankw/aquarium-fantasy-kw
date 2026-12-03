@@ -85,7 +85,22 @@
         <input id="customerApartment" type="text" maxlength="20" data-placeholder-ar="الشقة (اختياري)" data-placeholder-en="Apartment (optional)" placeholder="الشقة (اختياري)">
         <textarea id="customerAddressNotes" maxlength="200" data-placeholder-ar="ملاحظات التوصيل (اختياري)" data-placeholder-en="Delivery notes (optional)" placeholder="ملاحظات التوصيل (اختياري)"></textarea>
       </div>
-      <div class="total"><span data-ar="الإجمالي" data-en="Total">الإجمالي</span><b id="cartTotal">0.000 د.ك</b></div>
+     
+<div class="total">
+  <span data-ar="إجمالي المنتجات" data-en="Subtotal">إجمالي المنتجات</span>
+  <b id="cartSubtotal">0.000 د.ك</b>
+</div>
+
+<div class="total">
+  <span data-ar="رسوم التوصيل" data-en="Delivery fee">رسوم التوصيل</span>
+  <b id="cartDelivery">0.000 د.ك</b>
+</div>
+
+<div class="total">
+  <span data-ar="الإجمالي شامل التوصيل" data-en="Total including delivery">الإجمالي شامل التوصيل</span>
+  <b id="cartTotal">0.000 د.ك</b>
+</div>
+  
       <button class="checkout" id="checkout" type="button" data-ar="ادفع الآن عبر MyFatoorah" data-en="Pay now with MyFatoorah">ادفع الآن عبر MyFatoorah</button>
       <small data-ar="سيتم تحويلك إلى صفحة الدفع الآمنة في MyFatoorah." data-en="You will be redirected to MyFatoorah's secure payment page.">سيتم تحويلك إلى صفحة الدفع الآمنة في MyFatoorah.</small>
     </div>
