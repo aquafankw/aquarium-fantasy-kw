@@ -128,4 +128,55 @@ function bindEvents() {
   document.addEventListener("click",e=>{const add=e.target.closest("[data-add]");if(add)addToCart(Number(add.dataset.add));const qty=e.target.closest("[data-qty]");if(qty)changeQuantity(qty.dataset.qty,Number(qty.dataset.delta));const remove=e.target.closest("[data-remove]");if(remove){delete state.cart[remove.dataset.remove];saveCart();}const previous=e.target.closest("[data-gallery-prev]");if(previous){const gallery=previous.closest("[data-gallery]");showGalleryImage(previous.dataset.galleryPrev,Number(gallery.dataset.imageIndex||0)-1);}const next=e.target.closest("[data-gallery-next]");if(next){const gallery=next.closest("[data-gallery]");showGalleryImage(next.dataset.galleryNext,Number(gallery.dataset.imageIndex||0)+1);}const thumb=e.target.closest("[data-gallery-thumb]");if(thumb)showGalleryImage(thumb.dataset.galleryThumb,Number(thumb.dataset.imageIndex));});
   document.addEventListener("keydown",e=>{if(e.key==="Escape")openCart(false)});
 }
+
+/* Image lightbox: click a product image to enlarge it */
+const lightbox = { productId: null, index: 0, startX: 0 };
+function ensureLightbox() {
+  if ($("#lightbox")) return;
+  const el = document.createElement("div");
+  el.id = "lightbox"; el.className = "lightbox"; el.hidden = true; el.dir = "ltr";
+  el.innerHTML = `<button class="lightbox-close" data-lb-close type="button" aria-label="Close">×</button><button class="lightbox-arrow lightbox-prev" data-lb-prev type="button" aria-label="Previous">‹</button><img class="lightbox-img" alt=""><button class="lightbox-arrow lightbox-next" data-lb-next type="button" aria-label="Next">›</button><div class="lightbox-caption"></div>`;
+  document.body.appendChild(el);
+}
+function renderLightbox() {
+  const product = state.products.find(item => item.id === Number(lightbox.productId)); if (!product) return closeLightbox();
+  const images = productImages(product); if (!images.length) return closeLightbox();
+  lightbox.index = ((lightbox.index % images.length) + images.length) % images.length;
+  const box = $("#lightbox");
+  const img = box.querySelector(".lightbox-img"); img.src = images[lightbox.index]; img.alt = state.lang === "ar" ? product.nameAr : product.nameEn;
+  box.querySelector(".lightbox-prev").style.display = box.querySelector(".lightbox-next").style.display = images.length > 1 ? "" : "none";
+  box.querySelector(".lightbox-caption").textContent = `${state.lang === "ar" ? product.nameAr : product.nameEn}${images.length > 1 ? `  ·  ${lightbox.index + 1}/${images.length}` : ""}`;
+}
+function openLightbox(productId, index = 0) { ensureLightbox(); lightbox.productId = Number(productId); lightbox.index = Number(index) || 0; $("#lightbox").hidden = false; document.body.style.overflow = "hidden"; renderLightbox(); }
+function closeLightbox() {
+  const box = $("#lightbox"); if (!box || box.hidden) return;
+  box.hidden = true; document.body.style.overflow = "";
+  if (lightbox.productId != null) showGalleryImage(lightbox.productId, lightbox.index);
+}
+document.addEventListener("click", event => {
+  const box = $("#lightbox");
+  if (box && !box.hidden) {
+    if (event.target.closest("[data-lb-prev]")) { lightbox.index -= 1; return renderLightbox(); }
+    if (event.target.closest("[data-lb-next]")) { lightbox.index += 1; return renderLightbox(); }
+    if (event.target.closest("[data-lb-close]") || event.target === box) return closeLightbox();
+    return;
+  }
+  const zoom = event.target.closest(".product-image");
+  if (!zoom || event.target.closest(".gallery-arrow") || event.target.closest(".stock-tag")) return;
+  const gallery = zoom.closest("[data-gallery]"); if (!gallery) return;
+  openLightbox(gallery.dataset.gallery, Number(gallery.dataset.imageIndex || 0));
+});
+document.addEventListener("keydown", event => {
+  const box = $("#lightbox"); if (!box || box.hidden) return;
+  if (event.key === "Escape") closeLightbox();
+  if (event.key === "ArrowLeft") { lightbox.index -= 1; renderLightbox(); }
+  if (event.key === "ArrowRight") { lightbox.index += 1; renderLightbox(); }
+});
+document.addEventListener("touchstart", event => { lightbox.startX = event.touches[0].clientX; }, { passive: true });
+document.addEventListener("touchend", event => {
+  const box = $("#lightbox"); if (!box || box.hidden) return;
+  const delta = event.changedTouches[0].clientX - lightbox.startX;
+  if (Math.abs(delta) > 50) { lightbox.index += delta < 0 ? 1 : -1; renderLightbox(); }
+}, { passive: true });
+
 init();
