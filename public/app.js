@@ -72,12 +72,7 @@ function updateCart() {
     total += product.price * qty;
     return `<div class="cart-item"><b>${escapeHtml(state.lang === "ar" ? product.nameAr : product.nameEn)}</b><span>${money(product.price * qty)}</span><div class="cart-controls"><button data-qty="${id}" data-delta="-1">−</button><span>${qty}</span><button data-qty="${id}" data-delta="1">+</button><button class="remove" data-remove="${id}">${text("حذف", "Remove")}</button></div></div>`;
   }).join("") : `<div class="cart-empty">🛒<br>${text("سلتك فارغة حالياً", "Your cart is empty")}</div>`;
-
-const deliveryFee = entries.length ? 2.5 : 0;
-const setText = (sel, v) => { const el = $(sel); if (el) el.textContent = v; };
-setText("#cartSubtotal", money(total));
-setText("#cartDelivery", money(deliveryFee));
-setText("#cartTotal", money(total + deliveryFee));
+  $("#cartTotal").textContent = money(total);
 }
 
 async function checkout() {
